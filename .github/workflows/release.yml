@@ -1,0 +1,51 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish the plugin archive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: sodium, curl
+
+      - name: Tag matches the plugin version
+        run: |
+          version="$(sed -n 's/^ \* Version:[[:space:]]*\([^[:space:]]*\).*/\1/p' drop-control-woocommerce.php | head -1)"
+          if [[ "v$version" != "${GITHUB_REF_NAME}" ]]; then
+            echo "tag ${GITHUB_REF_NAME} does not match plugin version $version" >&2
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" ./scripts/package.sh
+
+      - name: Checksums
+        run: |
+          version="$(sed -n 's/^ \* Version:[[:space:]]*\([^[:space:]]*\).*/\1/p' drop-control-woocommerce.php | head -1)"
+          cd dist
+          sha256sum "drop-control-woocommerce-$version.zip" drop-control-woocommerce.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^ \* Version:[[:space:]]*\([^[:space:]]*\).*/\1/p' drop-control-woocommerce.php | head -1)"
+          gh release create "${GITHUB_REF_NAME}" \
+            "dist/drop-control-woocommerce-$version.zip" \
+            "dist/drop-control-woocommerce.zip" \
+            "dist/SHA256SUMS" \
+            --title "Drop Control for WooCommerce $version" \
+            --notes-file CHANGELOG.md
