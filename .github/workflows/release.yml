@@ -38,6 +38,28 @@ jobs:
           sha256sum "drop-control-woocommerce-$version.zip" drop-control-woocommerce.zip > SHA256SUMS
           cat SHA256SUMS
 
+      - name: Release notes
+        run: |
+          version="$(sed -n 's/^ \* Version:[[:space:]]*\([^[:space:]]*\).*/\1/p' drop-control-woocommerce.php | head -1)"
+          awk -v version="$version" '
+            found && index($0, "## [") == 1 { exit }
+            index($0, "## [" version "]") == 1 { found = 1; next }
+            found { lines[++count] = $0 }
+            END {
+              first = 1
+              last = count
+              while (first <= last && lines[first] ~ /^[[:space:]]*$/) first++
+              while (last >= first && lines[last] ~ /^[[:space:]]*$/) last--
+              for (i = first; i <= last; i++) print lines[i]
+              if (first > last) exit 1
+            }
+          ' CHANGELOG.md > notes.md
+          if [[ ! -s notes.md ]]; then
+            echo "CHANGELOG.md has no [$version] section" >&2
+            exit 1
+          fi
+          cat notes.md
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,4 +70,4 @@ jobs:
             "dist/drop-control-woocommerce.zip" \
             "dist/SHA256SUMS" \
             --title "Drop Control for WooCommerce $version" \
-            --notes-file CHANGELOG.md
+            --notes-file notes.md
