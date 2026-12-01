@@ -3,7 +3,7 @@
  * Plugin Name:       Drop Control for WooCommerce
  * Plugin URI:        https://drop-control.dev
  * Description:       Drop Control Partner Contract v1 consumer: protected drops, admission hand-off, and settlement for WooCommerce.
- * Version:           0.1.0
+ * Version:           0.2.0
  * Requires at least: 6.4
  * Requires PHP:      8.1
  * Author:            Drop Control
@@ -11,7 +11,7 @@
  * License URI:       https://opensource.org/license/mit
  * Text Domain:       drop-control-woocommerce
  * WC requires at least: 8.6
- * WC tested up to:   9.5
+ * WC tested up to:   11.3.1
  */
 
 declare(strict_types=1);
@@ -20,7 +20,7 @@ use DropControl\Woo\WordPress\Plugin;
 
 defined('ABSPATH') || exit;
 
-define('DC_WOO_VERSION', '0.1.0');
+define('DC_WOO_VERSION', '0.2.0');
 define('DC_WOO_FILE', __FILE__);
 define('DC_WOO_DIR', __DIR__);
 

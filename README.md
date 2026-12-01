@@ -29,7 +29,17 @@ Then, in WordPress:
 2. Activate **Drop Control for WooCommerce**.
 3. Open **WooCommerce → Drop Control Settings** and pair the store (next section).
 
+Once active, a **Settings** link also appears on the plugin's row under **Plugins**.
+
 Upgrading is the same upload; WordPress replaces the plugin in place and the plugin's database schema upgrades on the next page load.
+
+Keep the stable `drop-control-woocommerce.zip` URL for wp-cli. Installing a versioned remote archive such as `drop-control-woocommerce-0.2.0.zip` with wp-cli can create a separate versioned plugin directory instead of upgrading in place. Install or upgrade from the unversioned archive:
+
+```
+wp plugin install https://github.com/arsicd/drop-control-woocommerce/releases/latest/download/drop-control-woocommerce.zip --force --activate
+```
+
+The Doctor's **Plugin installation** row flags a non-standard directory or a leftover copy. Installing the stable archive does not remove an existing versioned directory; deactivate the old copy, activate the new one, and then remove the old directory on disk over FTP or SSH. Do not use **Plugins → Delete** for a Drop Control copy: deleting one runs its uninstaller, which erases the plugin's shared settings and admission records even when another copy is still active.
 
 ### From source
 
@@ -65,11 +75,16 @@ The plugin only makes outbound HTTPS requests. Drop Control never calls the Word
 - **Checkout.** Checkout validates every protected line and refuses a missing, expired, or mismatched token. It also refuses two different lines carrying the same token.
 - **Single-use claims.** A token can be claimed by exactly one order. The first order to claim it wins; a claim is released only when that order is cancelled or trashed before its outcome is reported.
 - **Settlement.** Order state changes are queued and retried with backoff until Drop Control acknowledges them, so a transient outage never loses a conversion.
+- **Cancellation.** A paid order is reported as `converted` once Drop Control acknowledges it, and that report is terminal. Cancelling or refunding the order afterwards does not return the drop's counted stock, and refunds are not reported. Cancel before the conversion is reported to release the claim; the Doctor states this rule.
 - **Privacy.** The plugin registers a WordPress privacy exporter and eraser for its admission records, and erases or anonymizes admission data with the rest of the customer's order data.
 
 ## Diagnostics
 
 **WooCommerce → Drop Control** reports pairing health, protection freshness, admissions table state, and the settlement queue. When a check fails, it states the exact remedy. It performs a live pairing check only when the merchant asks for one.
+
+The protection row shows how long ago the store last pulled the drop's protection map; the **Refresh protection now** button forces a fresh pull, for example right after publishing a drop. Drop Control caches the protection response for up to a minute, so a just-published drop can take that long to appear regardless of the refresh.
+
+The settlement row shows the age of the last dispatch and how many rows are overdue. If conversion and release reports have been due for several minutes while no dispatch has run, the row turns **degraded** and names the stalled queue: Action Scheduler is installed but its runner is not executing, which usually means WP-Cron or the host's cron runner is down. Claims otherwise sit in *Converting* with no error.
 
 ## Development
 

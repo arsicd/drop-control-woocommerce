@@ -18,6 +18,8 @@ final class SettlementOutbox
     public const KIND_RELEASED = SettlementClient::RELEASED;
     public const MAX_ATTEMPTS = 6;
     public const BATCH_SIZE = 20;
+    public const HEARTBEAT_OPTION = 'dc_woo_settlement_heartbeat';
+    public const DISPATCH_STALE_SECONDS = 300;
 
     private static bool $registered = false;
 
@@ -137,6 +139,8 @@ final class SettlementOutbox
 
     private static function processDue(int $limit): void
     {
+        self::recordHeartbeat();
+
         $rows = AdmissionStore::dueOutboxBatch($limit);
 
         if ($rows === []) {
@@ -250,6 +254,21 @@ final class SettlementOutbox
         if ($order instanceof \WC_Order && wc_string_to_bool((string) $order->get_meta('_anonymized'))) {
             Privacy::eraseOrder($order);
         }
+    }
+
+    public static function lastDispatchAt(): int
+    {
+        return (int) get_option(self::HEARTBEAT_OPTION, 0);
+    }
+
+    public static function clearHeartbeat(): void
+    {
+        delete_option(self::HEARTBEAT_OPTION);
+    }
+
+    private static function recordHeartbeat(): void
+    {
+        update_option(self::HEARTBEAT_OPTION, time(), false);
     }
 
     private static function deletePendingActions(string $hook): void

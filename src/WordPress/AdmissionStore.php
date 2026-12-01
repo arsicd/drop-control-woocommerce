@@ -466,6 +466,31 @@ final class AdmissionStore
         return $counts;
     }
 
+    public static function pendingBacklog(int $dueBefore): array
+    {
+        global $wpdb;
+
+        if (!self::isInstalled()) {
+            return ['pending' => 0, 'overdue' => 0, 'oldest_due' => 0];
+        }
+
+        $row = $wpdb->get_row($wpdb->prepare(
+            'SELECT COUNT(*) AS pending,
+                    SUM(CASE WHEN settlement_next_at <= %d THEN 1 ELSE 0 END) AS overdue,
+                    MIN(CASE WHEN settlement_next_at <= %d THEN CASE WHEN settlement_next_at > 0 THEN settlement_next_at ELSE updated_at END ELSE NULL END) AS oldest_due
+             FROM ' . self::tableName() . ' WHERE settlement_status = %s',
+            $dueBefore,
+            $dueBefore,
+            self::SETTLEMENT_PENDING,
+        ), ARRAY_A);
+
+        return [
+            'pending' => is_array($row) ? (int) ($row['pending'] ?? 0) : 0,
+            'overdue' => is_array($row) ? (int) ($row['overdue'] ?? 0) : 0,
+            'oldest_due' => is_array($row) ? (int) ($row['oldest_due'] ?? 0) : 0,
+        ];
+    }
+
     public static function rearmFailedForTenant(string $tenantId): int
     {
         global $wpdb;

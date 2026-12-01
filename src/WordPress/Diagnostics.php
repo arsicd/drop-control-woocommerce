@@ -26,6 +26,30 @@ final class Diagnostics
                 [self::class, 'render'],
             );
         });
+
+        add_action('admin_post_dc_woo_refresh', [self::class, 'handleRefresh']);
+    }
+
+    public static function handleRefresh(): void
+    {
+        if (!current_user_can('manage_woocommerce')) {
+            wp_die(esc_html__('You are not allowed to manage Drop Control diagnostics.', 'drop-control-woocommerce'));
+        }
+
+        check_admin_referer('dc_woo_refresh');
+
+        $service = Options::service();
+
+        if ($service === null) {
+            wp_safe_redirect(add_query_arg('dc_refreshed', 'unpaired', admin_url('admin.php?page=' . self::PAGE)));
+            exit;
+        }
+
+        $snapshot = $service->read(true);
+        $status = $snapshot->kind === ProtectionSnapshot::READY ? 'ok' : $snapshot->kind;
+
+        wp_safe_redirect(add_query_arg('dc_refreshed', $status, admin_url('admin.php?page=' . self::PAGE)));
+        exit;
     }
 
     public static function render(): void
@@ -36,8 +60,29 @@ final class Diagnostics
 
         $config = Options::config();
         $report = self::report($config);
+        $refreshed = isset($_GET['dc_refreshed']) ? sanitize_key((string) wp_unslash($_GET['dc_refreshed'])) : '';
 
         echo '<div class="wrap"><h1>' . esc_html__('Drop Control Doctor', 'drop-control-woocommerce') . '</h1>';
+
+        if ($refreshed === 'ok') {
+            echo '<div class="notice notice-success"><p>';
+            echo esc_html__('Refreshed the protection pull from Drop Control. Drop Control caches protection responses for up to a minute, so a drop you just published may take that long to appear.', 'drop-control-woocommerce');
+            echo '</p></div>';
+        } elseif ($refreshed === ProtectionSnapshot::STALE || $refreshed === ProtectionSnapshot::UNAVAILABLE) {
+            echo '<div class="notice notice-warning"><p>';
+            echo esc_html__('Could not pull a fresh protection map from Drop Control; see the Protection pull row below.', 'drop-control-woocommerce');
+            echo '</p></div>';
+        }
+
+        if ($config->paired() && $config->config !== null) {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+            wp_nonce_field('dc_woo_refresh');
+            echo '<input type="hidden" name="action" value="dc_woo_refresh">';
+            echo '<p><button type="submit" class="button">';
+            echo esc_html__('Refresh protection now', 'drop-control-woocommerce') . '</button></p>';
+            echo '</form>';
+        }
+
         echo '<table class="widefat striped"><tbody>';
 
         foreach ($report as $row) {
@@ -55,7 +100,7 @@ final class Diagnostics
     /**
      * @return list<array{label:string, value:string, detail?:string}>
      */
-    public static function report(?ConfigOutcome $config = null): array
+    public static function report(?ConfigOutcome $config = null, bool $force = false): array
     {
         $config ??= Options::config();
         $rows = [];
@@ -66,8 +111,10 @@ final class Diagnostics
         ];
 
         $rows[] = self::handoffRow();
+        $rows[] = self::installRow();
         $rows[] = self::admissionsRow();
         $rows[] = self::settlementRow();
+        $rows[] = self::settlementPolicyRow();
 
         $rows[] = [
             'label' => __('Pairing', 'drop-control-woocommerce'),
@@ -78,7 +125,7 @@ final class Diagnostics
         if ($config->paired() && $config->config !== null) {
             $account = (new AccountClient($config->config, new WpHttpTransport()))->getAccount();
             $rows[] = self::accountRow($account);
-            $rows = array_merge($rows, self::protectionRows());
+            $rows = array_merge($rows, self::protectionRows($force));
         } elseif ($config->status === ConfigOutcome::MISCONFIGURED) {
             $rows[] = [
                 'label' => __('Posture', 'drop-control-woocommerce'),
@@ -130,6 +177,111 @@ final class Diagnostics
         ];
     }
 
+    private static function installRow(): array
+    {
+        $slug = 'drop-control-woocommerce';
+        $canonical = function_exists('plugin_basename') ? plugin_basename(DC_WOO_FILE) : $slug . '/' . basename(DC_WOO_FILE);
+        $dir = explode('/', $canonical, 2)[0];
+        $duplicates = [];
+
+        if (!function_exists('get_plugins') && defined('ABSPATH') && is_file(ABSPATH . 'wp-admin/includes/plugin.php')) {
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        }
+
+        if (function_exists('get_plugins')) {
+            foreach (array_keys(get_plugins()) as $plugin) {
+                $plugin = (string) $plugin;
+
+                if (!str_contains($plugin, '/')) {
+                    continue;
+                }
+
+                $other = explode('/', $plugin, 2)[0];
+
+                if ($other !== $dir && basename($plugin) === $slug . '.php') {
+                    $duplicates[$other] = $other;
+                }
+            }
+        }
+
+        $duplicates = array_values($duplicates);
+
+        if ($dir === $slug && $duplicates === []) {
+            return [
+                'label' => __('Plugin installation', 'drop-control-woocommerce'),
+                'value' => __('canonical', 'drop-control-woocommerce'),
+                'detail' => $canonical,
+            ];
+        }
+
+        $activeDirs = [];
+        $activePlugins = function_exists('get_option') ? (array) get_option('active_plugins', []) : [];
+
+        if (function_exists('is_multisite') && is_multisite() && function_exists('get_site_option')) {
+            $activePlugins = array_merge($activePlugins, array_keys((array) get_site_option('active_sitewide_plugins', [])));
+        }
+
+        foreach ($activePlugins as $active) {
+            $active = (string) $active;
+
+            if (str_contains($active, '/') && basename($active) === $slug . '.php') {
+                $activeDirs[explode('/', $active, 2)[0]] = true;
+            }
+        }
+
+        $issues = [];
+
+        if ($dir !== $slug) {
+            $otherCopies = array_values(array_filter($duplicates, static fn (string $d): bool => $d !== $slug));
+
+            if (in_array($slug, $duplicates, true)) {
+                $issues[] = sprintf(
+                    'installed in %s while %s is also present; deactivate %s, make sure %s is active, and remove %s on disk over FTP/SSH. Do not use Plugins → Delete on an older copy: its uninstaller can erase the shared settings and admission records',
+                    $dir,
+                    $slug,
+                    $dir,
+                    $slug,
+                    $dir,
+                );
+            } else {
+                $issues[] = sprintf(
+                    'installed in %s instead of %s; install drop-control-woocommerce.zip, deactivate %s, activate %s, and remove %s on disk over FTP/SSH. Do not use Plugins → Delete on an older copy: its uninstaller can erase the shared settings and admission records',
+                    $dir,
+                    $slug,
+                    $dir,
+                    $slug,
+                    $dir,
+                );
+            }
+
+            if ($otherCopies !== []) {
+                $issues[] = 'additional copies present: ' . implode(', ', $otherCopies) . '; deactivate any active duplicate and remove it on disk over FTP/SSH';
+            }
+        } else {
+            $activeDuplicates = array_values(array_filter($duplicates, static fn (string $d): bool => isset($activeDirs[$d])));
+
+            if ($activeDuplicates !== []) {
+                $issues[] = sprintf(
+                    'duplicate copies present (%s; active: %s); deactivate the duplicate copy and remove it on disk over FTP/SSH. Do not use Plugins → Delete on an older copy: its uninstaller can erase the shared settings and admission records',
+                    implode(', ', $duplicates),
+                    implode(', ', $activeDuplicates),
+                );
+            } else {
+                $issues[] = sprintf(
+                    'duplicate copies present: %s; keep %s and remove the unused directory on disk over FTP/SSH. Do not use Plugins → Delete on an older copy: its uninstaller can erase the shared settings and admission records',
+                    implode(', ', $duplicates),
+                    $slug,
+                );
+            }
+        }
+
+        return [
+            'label' => __('Plugin installation', 'drop-control-woocommerce'),
+            'value' => __('degraded', 'drop-control-woocommerce'),
+            'detail' => implode(' · ', $issues),
+        ];
+    }
+
     private static function admissionsRow(): array
     {
         $installed = AdmissionStore::isInstalled();
@@ -175,20 +327,68 @@ final class Diagnostics
             ];
         }
 
+        $now = time();
         $counts = AdmissionStore::settlementCounts();
+        $backlog = AdmissionStore::pendingBacklog($now);
+        $lastDispatch = SettlementOutbox::lastDispatchAt();
+        $dispatchAge = $lastDispatch > 0 ? max(0, $now - $lastDispatch) : null;
+        $overdueAge = $backlog['oldest_due'] > 0 ? max(0, $now - $backlog['oldest_due']) : null;
+        $stalled = $scheduler
+            && $backlog['overdue'] > 0
+            && ($overdueAge ?? 0) >= SettlementOutbox::DISPATCH_STALE_SECONDS
+            && ($dispatchAge === null || $dispatchAge >= SettlementOutbox::DISPATCH_STALE_SECONDS);
+
         $detail = sprintf(
             'pending %d · reported %d · failed %d · %s',
-            $counts[AdmissionStore::SETTLEMENT_PENDING],
+            $backlog['pending'],
             $counts[AdmissionStore::SETTLEMENT_REPORTED],
             $counts[AdmissionStore::SETTLEMENT_FAILED],
-            $scheduler ? 'scheduler available' : 'scheduler missing',
+            $scheduler ? 'scheduler installed' : 'scheduler missing',
         );
+
+        if ($dispatchAge !== null) {
+            $detail .= sprintf(' · last dispatch %s ago', self::duration($dispatchAge));
+        }
+
+        if ($backlog['pending'] > 0) {
+            $detail .= sprintf(' · %d overdue', $backlog['overdue']);
+        }
+
+        if ($stalled) {
+            $detail .= ' · dispatch stalled: the scheduler is not running this plugin\'s queue. Verify WP-Cron or the host cron runner.';
+        }
 
         return [
             'label' => __('Settlement outbox', 'drop-control-woocommerce'),
-            'value' => $scheduler && $counts[AdmissionStore::SETTLEMENT_FAILED] === 0 ? __('ready', 'drop-control-woocommerce') : __('degraded', 'drop-control-woocommerce'),
+            'value' => $scheduler && $counts[AdmissionStore::SETTLEMENT_FAILED] === 0 && !$stalled ? __('ready', 'drop-control-woocommerce') : __('degraded', 'drop-control-woocommerce'),
             'detail' => $detail,
         ];
+    }
+
+    private static function settlementPolicyRow(): array
+    {
+        return [
+            'label' => __('Cancellation policy', 'drop-control-woocommerce'),
+            'value' => __('conversion is terminal', 'drop-control-woocommerce'),
+            'detail' => __('After Drop Control acknowledges an order\'s conversion, cancelling or refunding that order does not return the drop\'s counted stock. Cancel before the conversion is reported to release the claim. Refunds are not reported to Drop Control.', 'drop-control-woocommerce'),
+        ];
+    }
+
+    private static function duration(int $seconds): string
+    {
+        if ($seconds < 60) {
+            return sprintf('%ds', $seconds);
+        }
+
+        if ($seconds < 3600) {
+            return sprintf('%dm', intdiv($seconds, 60));
+        }
+
+        if ($seconds < 86400) {
+            return sprintf('%dh', intdiv($seconds, 3600));
+        }
+
+        return sprintf('%dd', intdiv($seconds, 86400));
     }
 
     /**
@@ -227,7 +427,7 @@ final class Diagnostics
     /**
      * @return list<array{label:string, value:string, detail?:string}>
      */
-    private static function protectionRows(): array
+    private static function protectionRows(bool $force = false): array
     {
         $rows = [];
         $service = Options::service();
@@ -236,16 +436,22 @@ final class Diagnostics
             return $rows;
         }
 
-        $snapshot = $service->read();
+        $snapshot = $service->read($force);
         $count = count($snapshot->items);
         $age = $snapshot->fetchedAt > 0 ? max(0, time() - $snapshot->fetchedAt) : null;
 
         $detail = [];
+        if ($age !== null) {
+            $detail[] = sprintf('pulled %s ago', self::duration($age));
+        }
         if ($snapshot->kind === ProtectionSnapshot::STALE) {
-            $detail[] = sprintf('serving last-known-good from %s ago', $age === null ? '?' : $age . 's');
+            $detail[] = 'serving last-known-good';
         }
         if ($snapshot->reason !== null) {
             $detail[] = 'reason: ' . $snapshot->reason;
+        }
+        if ($snapshot->kind === ProtectionSnapshot::READY && $count === 0) {
+            $detail[] = 'an empty pull can simply be older than the drop you just published; refresh to pull again';
         }
 
         $rows[] = [

@@ -22,6 +22,23 @@ final class Settings
         });
 
         add_action('admin_post_dc_woo_save', [self::class, 'handleSave']);
+
+        add_filter('plugin_action_links_' . plugin_basename(DC_WOO_FILE), [self::class, 'actionLinks']);
+    }
+
+    public static function actionLinks(array $links): array
+    {
+        if (!current_user_can('manage_woocommerce')) {
+            return $links;
+        }
+
+        array_unshift($links, sprintf(
+            '<a href="%s">%s</a>',
+            esc_url(admin_url('admin.php?page=' . self::PAGE)),
+            esc_html__('Settings', 'drop-control-woocommerce'),
+        ));
+
+        return $links;
     }
 
     public static function handleSave(): void

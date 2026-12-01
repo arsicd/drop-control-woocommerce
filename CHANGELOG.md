@@ -7,6 +7,19 @@ pinned separately as Partner Contract v1; a plugin release does not change it.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
+### Added
+- The Doctor flags a settlement queue that has stopped draining: it shows the last dispatch age and overdue count, instead of only checking that Action Scheduler is present.
+- The Doctor shows the protection pull age and offers a **Refresh protection now** action.
+- The Doctor states that a conversion is terminal: cancelling an order after its conversion is reported does not return the drop's counted stock.
+- The Doctor flags a non-standard install directory or a leftover duplicate copy.
+- A **Settings** link on the Plugins row.
+
+### Changed
+- Uninstalling no longer erases the shared settings and admission records while another copy of the plugin is still installed.
+- Declares compatibility with WooCommerce up to 11.3.1.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added

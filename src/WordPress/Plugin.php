@@ -55,6 +55,7 @@ final class Plugin
     public static function deactivate(): void
     {
         SettlementOutbox::unscheduleAll();
+        SettlementOutbox::clearHeartbeat();
         Options::clearProtection();
     }
 
