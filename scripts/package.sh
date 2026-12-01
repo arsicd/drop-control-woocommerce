@@ -51,6 +51,8 @@ mkdir -p "$stage/$slug/src" "$dist"
 cp "$main" "$stage/$slug/$slug.php"
 cp "$root/uninstall.php" "$stage/$slug/uninstall.php"
 cp "$root/LICENSE" "$stage/$slug/LICENSE"
+cp "$root/README.md" "$stage/$slug/README.md"
+cp "$root/CHANGELOG.md" "$stage/$slug/CHANGELOG.md"
 cp -R "$root/src/." "$stage/$slug/src/"
 
 find "$stage/$slug" -type f \

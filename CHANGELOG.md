@@ -7,6 +7,11 @@ pinned separately as Partner Contract v1; a plugin release does not change it.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-01
+
+### Fixed
+- Guarding the plugin constants so a second copy beside an existing install no longer emits constant-redefinition warnings.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

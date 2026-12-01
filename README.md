@@ -31,15 +31,15 @@ Then, in WordPress:
 
 Once active, a **Settings** link also appears on the plugin's row under **Plugins**.
 
-Upgrading is the same upload; WordPress replaces the plugin in place and the plugin's database schema upgrades on the next page load.
+Upgrading is the same upload. WordPress always unpacks the archive into a directory named `drop-control-woocommerce`, so an install that lives in that canonical directory is replaced in place and the plugin's database schema upgrades on the next page load. An install in any other directory, such as one a versioned archive created, is not replaced: the upload adds a second copy beside it. With two copies present, WordPress loads whichever is first in the active-plugins list, so an old copy can keep serving and the new one never runs; the plugin's constants are guarded so the duplicate does not fatal, but the upgrade does not take effect until the old copy is deactivated.
 
-Keep the stable `drop-control-woocommerce.zip` URL for wp-cli. Installing a versioned remote archive such as `drop-control-woocommerce-0.2.0.zip` with wp-cli can create a separate versioned plugin directory instead of upgrading in place. Install or upgrade from the unversioned archive:
+Keep the stable `drop-control-woocommerce.zip` URL for wp-cli. Installing a versioned remote archive such as `drop-control-woocommerce-0.2.0.zip` with wp-cli creates a separate versioned plugin directory instead of upgrading in place. Install or upgrade from the unversioned archive:
 
 ```
 wp plugin install https://github.com/arsicd/drop-control-woocommerce/releases/latest/download/drop-control-woocommerce.zip --force --activate
 ```
 
-The Doctor's **Plugin installation** row flags a non-standard directory or a leftover copy. Installing the stable archive does not remove an existing versioned directory; deactivate the old copy, activate the new one, and then remove the old directory on disk over FTP or SSH. Do not use **Plugins → Delete** for a Drop Control copy: deleting one runs its uninstaller, which erases the plugin's shared settings and admission records even when another copy is still active.
+The Doctor's **Plugin installation** row flags a non-standard directory or a leftover copy. To move off a versioned directory: install the stable archive, deactivate the old copy, confirm the new copy is active and the Doctor shows **canonical**, then remove the old directory on disk over FTP or SSH. Do not use **Plugins → Delete** for a Drop Control copy: deleting one runs that copy's own uninstaller, so deleting an older copy erases the plugin's shared settings and admission records — its uninstaller runs even though a newer copy is still active.
 
 ### From source
 
